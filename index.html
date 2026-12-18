@@ -82,11 +82,15 @@ function calc(candles){
  return {green:g,red:100-g};
 }
 function render(symbol,data,tf){
- const p=calc(data.candles),next=data.lastTime+tf;
+ const p=calc(data.candles);
+ // Coinbase candle timestamps are OPEN times. Show the next future interval boundary.
+ const nowSec=Math.floor(Date.now()/1000);
+ const next=(Math.floor(nowSec/tf)+1)*tf;
+ const lastClosedEnd=data.lastTime+tf;
  return `<section class="card"><div class="cardtop"><div class="pair">${symbol}</div><div class="price">${fmtPrice(data.price)} USD</div></div>
  <div class="probrow"><div class="prob"><div class="pname">अगली कैंडल GREEN</div><div class="pct">${p.green}%</div></div><div class="prob red"><div class="pname">अगली कैंडल RED</div><div class="pct">${p.red}%</div></div></div>
  <div class="bar"><div class="fill" style="width:${p.green}%"></div></div><div class="bar" style="margin-top:5px"><div class="fill redfill" style="width:${p.red}%"></div></div>
- <div class="meta"><span>अगली कैंडल: ${ist(next)}</span><span>अंतिम बंद: ${ist(data.lastTime)}</span></div></section>`;
+ <div class="meta"><span>अगली कैंडल: ${ist(next)}</span><span>पिछली बंद कैंडल समाप्त: ${ist(lastClosedEnd)}</span></div></section>`;
 }
 async function getCandles(symbol,granularity){
  const url=`https://api.exchange.coinbase.com/products/${symbol}/candles?granularity=${granularity}`;
