@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0e11">
+<meta name="description" content="BTC-USD और ETH-USD की Coinbase अगली कैंडल संभावना">
+<link rel="manifest" href="manifest.webmanifest">
+<title>PAYASI AI • BTC ETH</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e11;--panel:#151a21;--line:#28313b;--muted:#9aa4af;--green:#16c784;--red:#ea3943;--blue:#579dff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f1f5f9;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:560px;margin:auto;padding:18px 14px 30px}.head{display:flex;align-items:center;justify-content:space-between;margin:4px 0 18px}.brand{font-size:19px;font-weight:800;letter-spacing:.3px}.sub{font-size:12px;color:var(--muted);margin-top:3px}
+.status{font-size:11px;border:1px solid var(--line);border-radius:20px;padding:6px 9px;color:var(--muted)}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px}.control{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px}
+.control label{display:block;font-size:11px;color:var(--muted);margin-bottom:7px}
+select,button{background:#202833;color:#fff;border:1px solid #34404d;border-radius:8px;padding:9px;font:inherit;width:100%}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0}
+.cardtop{display:flex;justify-content:space-between;align-items:center}.pair{font-size:18px;font-weight:800}.price{font-size:13px;color:var(--muted);text-align:right}
+.probrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.prob{border-radius:12px;padding:14px 12px;background:#101d1a;border:1px solid #174b3a}.prob.red{background:#211315;border-color:#54242a}
+.pname{font-size:12px;color:var(--muted)}.pct{font-size:31px;font-weight:850;margin-top:3px;color:var(--green);font-variant-numeric:tabular-nums}.red .pct{color:var(--red)}
+.bar{height:7px;border-radius:8px;background:#26313b;overflow:hidden;margin-top:12px}.fill{height:100%;background:var(--green);width:50%}.redfill{background:var(--red)}
+.meta{display:flex;justify-content:space-between;gap:8px;margin-top:13px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.note{font-size:11px;color:var(--muted);line-height:1.5;margin:14px 2px}.actions{display:flex;gap:8px;margin-top:12px}.actions button{flex:1}.primary{background:#1d4e89;border-color:#2867b3}
+.footer{text-align:center;color:#778391;font-size:11px;margin-top:18px}
+#install{display:none}.error{color:#ff8c92;font-size:12px;margin-top:8px;line-height:1.4}
+</style>
+</head>
+<body><main>
+<header class="head"><div><div class="brand">PAYASI AI <span style="color:#579dff">BTC • ETH</span></div><div class="sub">COINBASE LIVE MARKET · NEXT CANDLE</div></div><div class="status" id="status">कनेक्ट हो रहा है…</div></header>
+<section class="controls">
+ <div class="control"><label>कैंडल समय</label><select id="tf"><option value="60">1 मिनट</option><option value="300">5 मिनट</option></select></div>
+ <div class="control"><label>ऑटो अपडेट</label><select id="refresh"><option value="30000">30 सेकंड</option><option value="60000">60 सेकंड</option></select></div>
+</section>
+<div id="cards"></div>
+<div class="actions"><button class="primary" id="scan">अभी अपडेट करें</button><button id="install">ऐप इंस्टॉल करें</button></div>
+<div class="error" id="error"></div>
+<p class="note">संभावना EMA ट्रेंड + MACD मोमेंटम + RSI + कैंडल बॉडी/क्लोज़ लोकेशन + वॉल्यूम कन्फर्मेशन के संयुक्त फ़िल्टर से निकला अनुमान है; यह गारंटी या प्रमाणित जीत-दर नहीं। Coinbase की नवीनतम पूर्ण OHLCV कैंडल पर गणना होती है। डेटा पुराना/उपलब्ध न हो तो अनुमान नहीं दिखाया जाएगा।</p>
+<div class="footer">Data: Coinbase Exchange public market API · केवल BTC-USD और ETH-USD</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const symbols=["BTC-USD","ETH-USD"];let timer=null,deferredPrompt=null,lastTf="";
+function fmtPrice(n){return n>=1000?n.toLocaleString("en-US",{maximumFractionDigits:2}):n.toFixed(4)}
+function ist(ts){return new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit",day:"2-digit",month:"short",hour12:true}).format(new Date(ts*1000))}
+function ema(values,period){let k=2/(period+1),v=values[0];for(let i=1;i<values.length;i++)v=values[i]*k+v*(1-k);return v}
+function rsi(values,p=14){
+ let up=0,down=0;for(let i=values.length-p;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)up+=d;else down-=d}
+ if(down===0)return 100;return 100-100/(1+(up/p)/(down/p));
+}
+function calc(candles){
+ // Ensemble: EMA trend + MACD momentum + RSI regime + candle structure + volume.
+ // Bounded, deliberately conservative heuristic; not statistically calibrated.
+ const closes=candles.map(x=>Number(x[4])), opens=candles.map(x=>Number(x[3]));
+ const highs=candles.map(x=>Number(x[2])), lows=candles.map(x=>Number(x[1]));
+ const vols=candles.map(x=>Number(x[5]||0)), n=closes.length;
+ const last=n-1, price=closes[last], prev=closes[last-1];
+ const e8=ema(closes.slice(-50),8), e21=ema(closes.slice(-70),21), e50=ema(closes.slice(-100),50);
+ const macdFast=ema(closes.slice(-40),12), macdSlow=ema(closes.slice(-40),26);
+ const macdNow=macdFast-macdSlow;
+ const macdPrev=ema(closes.slice(-41,-1),12)-ema(closes.slice(-41,-1),26);
+ const momentum=(price-closes[last-5])/Math.max(closes[last-5],1e-12);
+ const r=rsi(closes,14);
+ const range=Math.max(highs[last]-lows[last],price*1e-8);
+ const body=(closes[last]-opens[last])/range;
+ const closeLocation=((closes[last]-lows[last])/range)*2-1;
+ const avgVol=vols.slice(-21,-1).reduce((a,b)=>a+b,0)/20;
+ const volRatio=avgVol>0?vols[last]/avgVol:1;
+ const trend=Math.tanh(((e8-e21)/price)*650)+0.45*Math.tanh(((e21-e50)/price)*350);
+ const macd=Math.tanh((macdNow/price)*1800)*0.75 + Math.tanh(((macdNow-macdPrev)/price)*2200)*0.35;
+ const mom=Math.tanh(momentum*900)*0.65;
+ const rsiScore=Math.max(-1,Math.min(1,(r-50)/18));
+ // Avoid chasing extreme RSI: mildly fade overbought/oversold conditions.
+ const rsiFade=r>76?-0.45:r<24?0.45:0;
+ const candle=0.55*Math.max(-1,Math.min(1,body))+0.25*Math.max(-1,Math.min(1,closeLocation));
+ const volConfirm=Math.max(0.65,Math.min(1.25,volRatio));
+ const score=(trend*0.34+macd*0.24+mom*0.16+(rsiScore+rsiFade)*0.12+candle*0.14)*volConfirm;
+ let green=50+Math.tanh(score)*19;
+ green=Math.max(51,Math.min(69,green));
+ const g=Math.round(green);
+ return {green:g,red:100-g};
+}
+function render(symbol,data,tf){
+ const p=calc(data.candles),next=data.lastTime+tf;
+ return `<section class="card"><div class="cardtop"><div class="pair">${symbol}</div><div class="price">${fmtPrice(data.price)} USD</div></div>
+ <div class="probrow"><div class="prob"><div class="pname">अगली कैंडल GREEN</div><div class="pct">${p.green}%</div></div><div class="prob red"><div class="pname">अगली कैंडल RED</div><div class="pct">${p.red}%</div></div></div>
+ <div class="bar"><div class="fill" style="width:${p.green}%"></div></div><div class="bar" style="margin-top:5px"><div class="fill redfill" style="width:${p.red}%"></div></div>
+ <div class="meta"><span>अगली कैंडल: ${ist(next)}</span><span>अंतिम बंद: ${ist(data.lastTime)}</span></div></section>`;
+}
+async function getCandles(symbol,granularity){
+ const url=`https://api.exchange.coinbase.com/products/${symbol}/candles?granularity=${granularity}`;
+ const res=await fetch(url,{headers:{"Accept":"application/json"}});
+ if(!res.ok)throw new Error(`${symbol}: Coinbase HTTP ${res.status}`);
+ const rows=await res.json();if(!Array.isArray(rows)||rows.length<35)throw new Error(`${symbol}: पर्याप्त कैंडल डेटा नहीं मिला`);
+ const now=Math.floor(Date.now()/1000);
+ const closed=rows.filter(c=>Number(c[0])+granularity<=now).sort((a,b)=>a[0]-b[0]);
+ if(closed.length<30)throw new Error(`${symbol}: पूर्ण कैंडल डेटा कम है`);
+ const last=closed.at(-1);
+ if(now-last[0]>granularity*3)throw new Error(`${symbol}: डेटा पुराना है, अनुमान रोका गया`);
+ return {candles:closed.slice(-100),lastTime:Number(last[0]),price:Number(last[4])};
+}
+async function scan(){
+ const tf=Number($("tf").value);$("error").textContent="";$("status").textContent="डेटा लोड…";
+ $("scan").disabled=true;
+ try{
+  const results=await Promise.all(symbols.map(s=>getCandles(s,tf)));
+  $("cards").innerHTML=symbols.map((s,i)=>render(s,results[i],tf)).join("");
+  $("status").textContent="COINBASE LIVE";lastTf=String(tf);
+ }catch(e){$("status").textContent="DATA ERROR";$("error").textContent=e.message+" — डेटा ठीक होने तक अनुमान नहीं दिखाया गया।";}
+ finally{$("scan").disabled=false;}
+}
+function schedule(){if(timer)clearInterval(timer);scan();timer=setInterval(scan,Number($("refresh").value));}
+$("scan").addEventListener("click",scan);$("tf").addEventListener("change",schedule);$("refresh").addEventListener("change",schedule);
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("install").style.display="block"});
+$("install").addEventListener("click",async()=>{if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$("install").style.display="none"});
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
+schedule();
+</script></body></html>
